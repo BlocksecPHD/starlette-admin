@@ -412,6 +412,70 @@ class TestViews:
         with pytest.raises(ValueError, match="Invalid choice value: unknown"):
             response = client.get("/admin/api/my-model?pks=2")
 
+    def test_json_field_falsy_values(self):
+        """Test that JSONField correctly handles falsy values like empty dict, empty list, etc.
+        
+        Issue: https://github.com/jowilf/starlette-admin/issues/734
+        JSONField was incorrectly rendering falsy values (0, false, "", [], {}) as null.
+        """
+
+        class MyModel(DummyBaseModel):
+            json_field: Optional[dict]
+
+        class MyModelView(DummyModelView):
+            fields = [
+                IntegerField("id"),
+                JSONField("json_field"),
+            ]
+            model = MyModel
+            db = {}
+            seq = 1
+
+        admin = BaseAdmin()
+        app = Starlette()
+        admin.add_view(MyModelView)
+        admin.mount_to(app)
+        client = TestClient(app)
+
+        # Test 1: Empty dict {} should be stored and retrieved correctly
+        response = client.post(
+            "/admin/my-model/create",
+            data={"json_field": "{}"},
+            follow_redirects=False,
+        )
+        assert response.status_code == 303
+        assert MyModelView.db[1] == MyModel(id=1, json_field={})
+
+        # Test edit page loads correctly with empty dict
+        response = client.get("/admin/my-model/edit/1")
+        assert response.status_code == 200
+        # The form should contain the empty dict value, not "null"
+        assert b"{}" in response.content or b'&quot;{}&quot;' in response.content
+
+        # Test 2: None/null should still be handled correctly
+        response = client.post(
+            "/admin/my-model/create",
+            data={"json_field": ""},
+            follow_redirects=False,
+        )
+        assert response.status_code == 303
+        assert MyModelView.db[2] == MyModel(id=2, json_field=None)
+
+        # Test 3: Valid dict with content
+        response = client.post(
+            "/admin/my-model/create",
+            data={"json_field": '{"key":"value"}'},
+            follow_redirects=False,
+        )
+        assert response.status_code == 303
+        assert MyModelView.db[3] == MyModel(id=3, json_field={"key": "value"})
+
+        # Test API returns correct data for empty dict
+        response = client.get("/admin/api/my-model?pks=1")
+        assert response.status_code == 200
+        data = response.json()
+        assert data["items"][0]["json_field"] == {}
+
     def test_has_one_relationships(self):
         admin = BaseAdmin()
         app = Starlette()

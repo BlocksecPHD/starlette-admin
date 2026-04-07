@@ -6,6 +6,6 @@
 </div>
 <input type="text"
        name="{{ field.id }}"
-       value="{{ (data|tojson|forceescape) if data else 'null' }}"
+       value="{{ (data|tojson|forceescape) if data is not none else 'null' }}"
        hidden/>
 {% include "forms/_error.html" %}
